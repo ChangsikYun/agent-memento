@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-memento"
+version = "0.1.0"
+description = "Local-first memory and checkpoints for AI agents — plain Markdown, no database, no API key."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Changsik Yun" }]
+keywords = ["ai-agent", "memory", "checkpoint", "cli", "local-first"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Topic :: Software Development :: Libraries",
+]
+
+[project.scripts]
+memento = "memento.cli:main"
+
+[tool.setuptools]
+packages = ["memento"]

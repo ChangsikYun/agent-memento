@@ -1,0 +1,95 @@
+"""Command line interface for agent-memento.
+
+Usage examples (run from your project folder):
+    python -m memento init
+    python -m memento remember "Deploy with `npm run deploy`, never `npm publish`" --kind gotcha --tag deploy
+    python -m memento recall "deploy"
+    python -m memento log "Chose Postgres over SQLite for concurrent writes" --kind decision
+    python -m memento checkpoint --title "End of day — auth done"
+    python -m memento resume
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from .store import MementoStore
+
+
+def _store() -> MementoStore:
+    return MementoStore(Path.cwd())
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(
+        prog="memento",
+        description="Local-first memory and checkpoints for AI agents.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("init", help="Create .memento/ in the current folder.")
+
+    r = sub.add_parser("remember", help="Save a fact, decision or gotcha.")
+    r.add_argument("text", help="What should the next session remember?")
+    r.add_argument("--kind", default="fact",
+                   choices=["fact", "decision", "preference", "gotcha", "goal"])
+    r.add_argument("--tag", action="append", default=[], help="Repeatable, e.g. --tag deploy")
+    r.add_argument("--importance", type=int, default=3, help="1-5, default 3")
+
+    rc = sub.add_parser("recall", help="Find memories matching a query.")
+    rc.add_argument("query")
+    rc.add_argument("--limit", type=int, default=5)
+
+    lg = sub.add_parser("log", help="Log a decision, progress, blocker or question.")
+    lg.add_argument("text")
+    lg.add_argument("--kind", default="progress",
+                    choices=["decision", "progress", "blocker", "question"])
+
+    cp = sub.add_parser("checkpoint", help="Write checkpoint.md + context.md.")
+    cp.add_argument("--title", default="Checkpoint")
+
+    rs = sub.add_parser("resume", help="Print the context pack for the next session.")
+    rs.add_argument("query", nargs="?", default="")
+    sub.add_parser("status", help="Show how many memories and log entries exist.")
+
+    args = p.parse_args(argv)
+    store = _store()
+
+    if args.cmd == "init":
+        path = store.init()
+        print(f"Initialized {path} — your agent now has a memory.")
+        print("Try: python -m memento remember \"My project uses Python 3.12\" --kind fact")
+        return 0
+
+    if not store.exists:
+        print("No .memento/ here yet. Run `python -m memento init` first.", file=sys.stderr)
+        return 1
+
+    if args.cmd == "remember":
+        mem = store.remember(args.text, kind=args.kind, tags=args.tag,
+                             importance=args.importance)
+        print(f"Saved [{mem.kind}] {mem.text}  (id: {mem.id})")
+    elif args.cmd == "recall":
+        found = store.recall(args.query, limit=args.limit)
+        if not found:
+            print(f"No memories match '{args.query}' yet.")
+        for m in found:
+            tags = f" [{', '.join(m.tags)}]" if m.tags else ""
+            print(f"- ({m.kind}) {m.text}{tags}")
+    elif args.cmd == "log":
+        e = store.log(args.text, kind=args.kind)
+        print(f"Logged [{e['kind']}] {e['text']}")
+    elif args.cmd == "checkpoint":
+        path = store.checkpoint(title=args.title)
+        print(f"Wrote {path} and .memento/context.md")
+        print("Next session: run `python -m memento resume` and paste the output.")
+    elif args.cmd == "resume":
+        print(store.context_pack(query=args.query))
+    elif args.cmd == "status":
+        print(json.dumps(store.status(), indent=2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
