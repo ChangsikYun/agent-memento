@@ -14,6 +14,7 @@ import re
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from html import escape
 from pathlib import Path
 
 
@@ -48,6 +49,7 @@ class MementoStore:
         self.log_file = self.dir / "log.jsonl"
         self.checkpoint_file = self.dir / "checkpoint.md"
         self.context_file = self.dir / "context.md"
+        self.html_file = self.dir / "checkpoint.html"
 
     # -- setup ---------------------------------------------------------
     def init(self) -> Path:
@@ -109,6 +111,35 @@ class MementoStore:
         scored.sort(key=lambda t: t[0], reverse=True)
         return [m for _, _, m in scored[:limit]]
 
+    def forget(self, memory_id: str) -> Memory | None:
+        """Delete one memory by id (a unique prefix is enough).
+
+        Deletion is explicit and audited: the removed text is written to
+        the log as a progress entry, so the history shows *that* something
+        was forgotten, even though the memory itself is gone.
+        Returns the deleted memory, or None when no id matches.
+        """
+        memory_id = memory_id.strip()
+        if not memory_id:
+            raise ValueError("memory id must not be empty")
+        memories = self.all_memories()
+        matches = [m for m in memories
+                   if m.id == memory_id or m.id.startswith(memory_id)]
+        if len(matches) > 1:
+            raise ValueError(
+                f"ambiguous id prefix {memory_id!r}: matches {len(matches)} memories, "
+                "use the full id shown by `recall`")
+        if not matches:
+            return None
+        removed = matches[0]
+        kept = [m for m in memories if m.id != removed.id]
+        self.init()
+        with self.memories_file.open("w", encoding="utf-8") as f:
+            for m in kept:
+                f.write(json.dumps(m.to_dict(), ensure_ascii=False) + "\n")
+        self.log(f"Forgot memory {removed.id}: {removed.text}", kind="progress")
+        return removed
+
     # -- log -----------------------------------------------------------
     def log(self, text: str, kind: str = "progress") -> dict:
         if kind not in {"decision", "progress", "blocker", "question"}:
@@ -164,6 +195,51 @@ class MementoStore:
         self.checkpoint_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
         self.context_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return self.checkpoint_file
+
+    def export_html(self, title: str = "Checkpoint",
+                    output: Path | str | None = None) -> Path:
+        """Write a self-contained one-page HTML checkpoint to share.
+
+        No external assets, no JavaScript: a single file you can send to a
+        teammate or open in a browser. The checkpoint is regenerated first
+        so the HTML never goes stale.
+        """
+        self.checkpoint(title=title)
+        out = Path(output) if output else self.html_file
+        out.parent.mkdir(parents=True, exist_ok=True)
+        memories = self.all_memories()
+        logs = self.all_logs()
+
+        def section(heading: str, items: list[str]) -> str:
+            if not items:
+                return ""
+            lis = "".join(f"<li>{escape(i)}</li>" for i in items)
+            return f"<h2>{escape(heading)}</h2><ul>{lis}</ul>"
+
+        body = "".join([
+            section("Goals", [m.text for m in memories if m.kind == "goal"]),
+            section("Key decisions", [e["text"] for e in logs if e["kind"] == "decision"]),
+            section("What is done", [e["text"] for e in logs if e["kind"] == "progress"]),
+            section("Open questions / blockers",
+                    [f"{e['kind']}: {e['text']}" for e in logs
+                     if e["kind"] in {"blocker", "question"}]),
+            section("Memories", [
+                f"({m.kind}) {m.text}" + (f" [{', '.join(m.tags)}]" if m.tags else "")
+                for m in memories]),
+        ])
+        doc = (
+            "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
+            f"<title>{escape(title)} — agent-memento</title>\n"
+            "<style>body{font-family:system-ui,sans-serif;max-width:720px;margin:2rem auto;"
+            "padding:0 1rem;line-height:1.6;color:#1a1a1a}h1{font-size:1.6rem}"
+            "h2{font-size:1.15rem;margin-top:1.5rem}li{margin:.25rem 0}"
+            ".meta{color:#666;font-size:.9rem}</style>\n</head>\n<body>\n"
+            f"<h1>{escape(title)}</h1>\n"
+            f"<p class=\"meta\">Exported {_now()} (UTC) by agent-memento.</p>\n"
+            f"{body}\n</body>\n</html>\n"
+        )
+        out.write_text(doc, encoding="utf-8")
+        return out
 
     def context_pack(self, query: str = "", limit: int = 8) -> str:
         """Build the compact pack to paste into the next agent session."""

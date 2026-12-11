@@ -103,7 +103,7 @@ memento status
 ## Usage — the friendly guide
 
 Think of memento as a notebook your agent keeps for you. There are only
-five commands to learn.
+a few commands to learn, and each one does one thing.
 
 ### 1. Start a project: `init`
 
@@ -121,6 +121,7 @@ You will get:
   log.jsonl        # decisions, progress, blockers, questions
   checkpoint.md    # human-readable summary
   context.md       # the pack you paste into the next session
+  checkpoint.html  # shareable one-page export (after `memento export`)
 ```
 
 Commit `.memento/` with git if you want shared memory. Add it to
@@ -155,7 +156,7 @@ written when the pain is fresh, not at the end of the week.
 
 ```sh
 python -m memento recall "deploy"
-# - (gotcha) Deploy with npm run deploy, never npm publish [deploy]
+# - (gotcha) Deploy with npm run deploy, never npm publish [deploy]  (id: a9c2cb6704f2)
 
 python -m memento recall "Korean" --limit 3
 ```
@@ -213,6 +214,54 @@ Check how you are doing any time:
 ```sh
 python -m memento status
 ```
+
+### 6. Forget a memory — safely: `forget`
+
+Memories go stale. A deploy rule changes, a preference flips, a gotcha
+no longer applies. Delete it by id — the id is shown when you `recall`:
+
+```sh
+python -m memento recall "deploy"
+# - (gotcha) Deploy with npm run deploy, never npm publish [deploy]  (id: a9c2cb6704f2)
+
+python -m memento forget a9c2cb6704f2
+# Delete [gotcha] Deploy with npm run deploy, never npm publish? [y/N]
+```
+
+A unique prefix of the id is enough, and `--yes` skips the prompt for
+scripts:
+
+```sh
+python -m memento forget a9c2cb6704f2 --yes
+```
+
+Forgetting is explicit and audited: the memory itself is removed, but a
+log entry is kept — "Forgot memory `<id>`: `<text>`" — so the history
+still shows that something was forgotten, and when. Nothing is deleted
+silently.
+
+In Python:
+
+```python
+removed = store.forget("a9c2cb6704f2")  # returns the deleted Memory, or None
+```
+
+### 7. Share a checkpoint as one HTML page: `export`
+
+Markdown is great for developers. For a teammate, a manager, or a
+future you on a phone, a single HTML file is easier:
+
+```sh
+python -m memento export --title "End of week — auth done"
+# Wrote .memento/checkpoint.html — a single self-contained HTML file you can share.
+
+python -m memento export --title "Sprint review" --output /tmp/review.html
+```
+
+The export regenerates the checkpoint first, so the HTML never goes
+stale. It has no external assets and no JavaScript — just inline CSS
+and your content, escaped safely. Send the file, open it in a browser,
+done.
 
 ---
 
@@ -286,8 +335,8 @@ agent-memento/
   memento/
     __init__.py
     __main__.py              # `python -m memento`
-    cli.py                   # the five commands
-    store.py                 # the store: remember / recall / log / checkpoint
+    cli.py                   # the commands
+    store.py                 # the store: remember / recall / log / checkpoint / forget / export
   examples/
     mini_agent.py            # no-API-key demo of two sessions
     demo.sh                  # 60-second scripted demo
@@ -307,9 +356,9 @@ agent-memento/
 
 ## Roadmap
 
+- [x] `memento export` — one-page HTML checkpoint to share
+- [x] `memento forget <id>` — safe, explicit deletion with a log entry
 - [ ] Optional semantic recall (local embeddings, off by default)
-- [ ] `memento export` — one-page HTML checkpoint to share
-- [ ] `memento forget <id>` — safe, explicit deletion with a log entry
 - [ ] Multi-project `memento list` and shared team memory
 - [ ] Better ranking with tests that explain every change
 
@@ -333,8 +382,8 @@ That means no saved memory matched. Save the fact first with
 `remember`, then try again. Memento never invents a memory.
 
 **Is this production-ready?**
-It is version 0.1.0: small, tested, and honest about its limits. Use it
-for real projects, keep backups, and report bugs — that is how 0.1
+It is version 0.2.0: small, tested, and honest about its limits. Use it
+for real projects, keep backups, and report bugs — that is how 0.2
 becomes 1.0.
 
 ## Contributing

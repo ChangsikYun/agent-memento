@@ -38,6 +38,13 @@ python -m memento log "인증 흐름 끝까지 동작 확인" --kind progress
 # 5. 하루를 마무리하며 체크포인트 저장, 다음 세션에서 이어가기
 python -m memento checkpoint --title "오늘 마무리 — 인증 완료"
 python -m memento resume
+
+# 6. 낡은 기억은 안전하게 지우기 (지운 기록은 로그에 남아요)
+python -m memento recall "배포"
+python -m memento forget <기억-id> --yes
+
+# 7. 공유용 HTML 한 페이지로 내보내기
+python -m memento export --title "이번 주 정리"
 ```
 
 ## 명령어 정리
@@ -46,10 +53,12 @@ python -m memento resume
 |---|---|
 | `init` | `.memento/` 폴더 만들기 |
 | `remember "내용"` | 사실·결정·선호·주의할 점·목표 저장 |
-| `recall "검색어"` | 저장한 기억에서 찾기 |
+| `recall "검색어"` | 저장한 기억에서 찾기 (id도 함께 보여줘요) |
 | `log "내용"` | 결정·진행·막힌 점·질문 기록 |
 | `checkpoint` | `checkpoint.md`와 `context.md` 쓰기 |
 | `resume` | 다음 세션에 붙여넣을 맥락 묶음 출력 |
+| `forget <id>` | 기억 하나를 지우고, 지운 사실을 로그에 남기기 |
+| `export` | 공유용 HTML 한 페이지(`checkpoint.html`) 만들기 |
 | `status` | 기억과 기록 개수 확인 |
 
 ## 어디에 저장되나요?

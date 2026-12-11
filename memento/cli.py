@@ -7,6 +7,8 @@ Usage examples (run from your project folder):
     python -m memento log "Chose Postgres over SQLite for concurrent writes" --kind decision
     python -m memento checkpoint --title "End of day — auth done"
     python -m memento resume
+    python -m memento forget <memory-id> --yes
+    python -m memento export --title "End of day — auth done"
 """
 from __future__ import annotations
 
@@ -53,6 +55,16 @@ def main(argv: list[str] | None = None) -> int:
     rs.add_argument("query", nargs="?", default="")
     sub.add_parser("status", help="Show how many memories and log entries exist.")
 
+    fg = sub.add_parser("forget", help="Delete one memory by id, with a log entry.")
+    fg.add_argument("memory_id", help="The id shown by `recall` (a unique prefix works).")
+    fg.add_argument("--yes", action="store_true",
+                    help="Skip the confirmation prompt.")
+
+    ex = sub.add_parser("export", help="Write a shareable one-page HTML checkpoint.")
+    ex.add_argument("--title", default="Checkpoint")
+    ex.add_argument("--output", default=None,
+                    help="Output file, default .memento/checkpoint.html")
+
     args = p.parse_args(argv)
     store = _store()
 
@@ -76,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"No memories match '{args.query}' yet.")
         for m in found:
             tags = f" [{', '.join(m.tags)}]" if m.tags else ""
-            print(f"- ({m.kind}) {m.text}{tags}")
+            print(f"- ({m.kind}) {m.text}{tags}  (id: {m.id})")
     elif args.cmd == "log":
         e = store.log(args.text, kind=args.kind)
         print(f"Logged [{e['kind']}] {e['text']}")
@@ -86,6 +98,29 @@ def main(argv: list[str] | None = None) -> int:
         print("Next session: run `python -m memento resume` and paste the output.")
     elif args.cmd == "resume":
         print(store.context_pack(query=args.query))
+    elif args.cmd == "forget":
+        matches = [m for m in store.all_memories()
+                   if m.id == args.memory_id or m.id.startswith(args.memory_id)]
+        if not matches:
+            print(f"No memory with id '{args.memory_id}'. "
+                  "Run `python -m memento recall <query>` to find the id.", file=sys.stderr)
+            return 1
+        if len(matches) > 1:
+            print(f"Ambiguous id prefix '{args.memory_id}': {len(matches)} memories match. "
+                  "Use the full id.", file=sys.stderr)
+            return 1
+        target = matches[0]
+        if not args.yes:
+            answer = input(f"Delete [{target.kind}] {target.text}? [y/N] ").strip().lower()
+            if answer != "y":
+                print("Cancelled — nothing was deleted.")
+                return 0
+        removed = store.forget(args.memory_id)
+        print(f"Forgot [{removed.kind}] {removed.text}  (id: {removed.id})")
+        print("The deletion was written to the log, so the history stays auditable.")
+    elif args.cmd == "export":
+        path = store.export_html(title=args.title, output=args.output)
+        print(f"Wrote {path} — a single self-contained HTML file you can share.")
     elif args.cmd == "status":
         print(json.dumps(store.status(), indent=2, ensure_ascii=False))
     return 0
