@@ -45,6 +45,29 @@ python -m memento forget <기억-id> --yes
 
 # 7. 공유용 HTML 한 페이지로 내보내기
 python -m memento export --title "이번 주 정리"
+
+# 8. MCP 서버로 실행 (Claude Code / Claude Desktop 연결용)
+python -m memento serve
+```
+
+## Claude Code / Claude Desktop 연결 (MCP)
+
+`memento serve`는 표준 라이브러리만으로 동작하는 MCP 서버예요.
+네트워크도, API 키도 없이 CLI와 같은 `.memento/` 파일을 써서,
+에이전트가 `memento_remember`, `memento_recall`, `memento_log`,
+`memento_checkpoint`, `memento_context_pack` 도구를 직접 호출할 수
+있어요. MCP 호스트 설정에 이렇게 추가하세요.
+
+```json
+{
+  "mcpServers": {
+    "memento": {
+      "command": "python",
+      "args": ["-m", "memento", "serve"],
+      "cwd": "/path/to/your/project"
+    }
+  }
+}
 ```
 
 ## 명령어 정리
@@ -59,6 +82,7 @@ python -m memento export --title "이번 주 정리"
 | `resume` | 다음 세션에 붙여넣을 맥락 묶음 출력 |
 | `forget <id>` | 기억 하나를 지우고, 지운 사실을 로그에 남기기 |
 | `export` | 공유용 HTML 한 페이지(`checkpoint.html`) 만들기 |
+| `serve` | MCP 서버 실행 (Claude Code / Desktop 연결) |
 | `status` | 기억과 기록 개수 확인 |
 
 ## 어디에 저장되나요?

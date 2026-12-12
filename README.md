@@ -263,6 +263,43 @@ stale. It has no external assets and no JavaScript — just inline CSS
 and your content, escaped safely. Send the file, open it in a browser,
 done.
 
+### 8. Connect to Claude Code / Claude Desktop: `serve` (MCP)
+
+Copy-pasting `memento resume` output works, but an MCP host can call
+memento as tools directly. `memento serve` starts a Model Context
+Protocol server on stdio — standard library only, no network, no API
+key — exposing five tools over the same `.memento/` files as the CLI:
+
+| Tool | Does |
+|---|---|
+| `memento_remember(text, kind, tags, importance)` | Save a memory |
+| `memento_recall(query, limit)` | Find memories |
+| `memento_log(text, kind)` | Log a decision / progress / blocker / question |
+| `memento_checkpoint(title)` | Write `checkpoint.md` + `context.md` |
+| `memento_context_pack(query)` | Get the session-start context pack |
+
+Add it to your MCP host config. For Claude Desktop
+(`claude_desktop_config.json`) or a project `.mcp.json` for Claude
+Code:
+
+```json
+{
+  "mcpServers": {
+    "memento": {
+      "command": "python",
+      "args": ["-m", "memento", "serve"],
+      "cwd": "/path/to/your/project"
+    }
+  }
+}
+```
+
+If you installed the package (`pip install .`), `"command": "memento",
+"args": ["serve"]` works too. The server creates `.memento/` in the
+working folder if it does not exist yet, and CLI and MCP sessions
+share the same memory files — remember something in Claude, recall it
+from the terminal.
+
 ---
 
 ## Use it from Python
@@ -306,8 +343,12 @@ API key.
 
 ## Use it with any agent
 
-Because memento is just files, you do not need a plugin. Add this to your
-agent's instructions (for example, in `AGENTS.md`):
+If your agent host speaks MCP (Claude Code, Claude Desktop, and
+others), connect `memento serve` as in section 8 above and the agent
+gets remember/recall as native tools.
+
+Otherwise, because memento is just files, you do not need a plugin.
+Add this to your agent's instructions (for example, in `AGENTS.md`):
 
 ```text
 Use agent-memento for memory in this repo:
@@ -337,11 +378,13 @@ agent-memento/
     __main__.py              # `python -m memento`
     cli.py                   # the commands
     store.py                 # the store: remember / recall / log / checkpoint / forget / export
+    mcp_server.py            # MCP server on stdio (`memento serve`)
   examples/
     mini_agent.py            # no-API-key demo of two sessions
     demo.sh                  # 60-second scripted demo
   tests/
     test_store.py            # run with: python -m unittest discover -s tests -v
+    test_mcp.py              # MCP server tests, no network
 ```
 
 ## What this is not
@@ -358,6 +401,7 @@ agent-memento/
 
 - [x] `memento export` — one-page HTML checkpoint to share
 - [x] `memento forget <id>` — safe, explicit deletion with a log entry
+- [x] `memento serve` — MCP server so agent hosts call remember/recall natively
 - [ ] Optional semantic recall (local embeddings, off by default)
 - [ ] Multi-project `memento list` and shared team memory
 - [ ] Better ranking with tests that explain every change
@@ -382,8 +426,8 @@ That means no saved memory matched. Save the fact first with
 `remember`, then try again. Memento never invents a memory.
 
 **Is this production-ready?**
-It is version 0.2.0: small, tested, and honest about its limits. Use it
-for real projects, keep backups, and report bugs — that is how 0.2
+It is version 0.3.0: small, tested, and honest about its limits. Use it
+for real projects, keep backups, and report bugs — that is how 0.3
 becomes 1.0.
 
 ## Contributing

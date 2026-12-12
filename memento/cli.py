@@ -9,6 +9,7 @@ Usage examples (run from your project folder):
     python -m memento resume
     python -m memento forget <memory-id> --yes
     python -m memento export --title "End of day — auth done"
+    python -m memento serve        # MCP server on stdio for agent hosts
 """
 from __future__ import annotations
 
@@ -65,8 +66,18 @@ def main(argv: list[str] | None = None) -> int:
     ex.add_argument("--output", default=None,
                     help="Output file, default .memento/checkpoint.html")
 
+    sub.add_parser(
+        "serve",
+        help="Run the MCP server on stdio (for Claude Code / Desktop).")
+
     args = p.parse_args(argv)
     store = _store()
+
+    if args.cmd == "serve":
+        # Like `init`, serving creates .memento/ if needed: an MCP host
+        # starts the server before any CLI command has run.
+        from .mcp_server import serve
+        return serve(store)
 
     if args.cmd == "init":
         path = store.init()
