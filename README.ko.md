@@ -75,11 +75,11 @@ python -m memento serve
 | 명령어 | 하는 일 |
 |---|---|
 | `init` | `.memento/` 폴더 만들기 |
-| `remember "내용"` | 사실·결정·선호·주의할 점·목표 저장 |
+| `remember "내용" [--pin]` | 사실·결정·선호·주의할 점·목표 저장 (`--pin`은 절대 안 흐려짐) |
 | `recall "검색어"` | 저장한 기억에서 찾기 (id도 함께 보여줘요) |
 | `log "내용"` | 결정·진행·막힌 점·질문 기록 |
 | `checkpoint` | `checkpoint.md`와 `context.md` 쓰기 |
-| `resume` | 다음 세션에 붙여넣을 맥락 묶음 출력 |
+| `resume [--budget N]` | 다음 세션에 붙여넣을 맥락 묶음 출력 (토큰 예산 지정 가능) |
 | `forget <id>` | 기억 하나를 지우고, 지운 사실을 로그에 남기기 |
 | `export` | 공유용 HTML 한 페이지(`checkpoint.html`) 만들기 |
 | `serve` | MCP 서버 실행 (Claude Code / Desktop 연결) |

@@ -209,6 +209,21 @@ Copy the output and paste it into the agent's first message. That is the
 whole handoff. You can also run `python -m memento resume "deploy"` to
 recall memories about one topic.
 
+When the next session has a tight context window, cap the pack:
+
+```sh
+python -m memento resume --budget 800
+```
+
+The pack then stays within about 800 tokens (a rough four-characters-
+per-token estimate), filling in priority order: pinned memories first,
+then recalled/top memories, open blockers/questions, and recent
+decisions. Anything left out is counted in a note at the end, never
+dropped silently. Pin a memory that must never fade with
+`remember "..." --pin`: pinned memories do not decay and rank first.
+Unpinned memories decay gently — their importance halves every 90 days
+— so fresh knowledge gradually outranks stale knowledge in `recall`.
+
 Check how you are doing any time:
 
 ```sh
@@ -404,6 +419,7 @@ agent-memento/
 - [x] `memento serve` — MCP server so agent hosts call remember/recall natively
 - [ ] Optional semantic recall (local embeddings, off by default)
 - [ ] Multi-project `memento list` and shared team memory
+- [x] Token-budgeted `resume --budget`, pinned memories, 90-day decay
 - [ ] Better ranking with tests that explain every change
 
 Ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -426,7 +442,7 @@ That means no saved memory matched. Save the fact first with
 `remember`, then try again. Memento never invents a memory.
 
 **Is this production-ready?**
-It is version 0.3.0: small, tested, and honest about its limits. Use it
+It is version 0.4.0: small, tested, and honest about its limits. Use it
 for real projects, keep backups, and report bugs — that is how 0.3
 becomes 1.0.
 

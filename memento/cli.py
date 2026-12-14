@@ -39,6 +39,8 @@ def main(argv: list[str] | None = None) -> int:
                    choices=["fact", "decision", "preference", "gotcha", "goal"])
     r.add_argument("--tag", action="append", default=[], help="Repeatable, e.g. --tag deploy")
     r.add_argument("--importance", type=int, default=3, help="1-5, default 3")
+    r.add_argument("--pin", action="store_true",
+                   help="Pin it: never decays, always first in a budgeted resume.")
 
     rc = sub.add_parser("recall", help="Find memories matching a query.")
     rc.add_argument("query")
@@ -54,6 +56,9 @@ def main(argv: list[str] | None = None) -> int:
 
     rs = sub.add_parser("resume", help="Print the context pack for the next session.")
     rs.add_argument("query", nargs="?", default="")
+    rs.add_argument("--budget", type=int, default=None, metavar="TOKENS",
+                    help="Keep the pack within about this many tokens "
+                         "(pinned memories first).")
     sub.add_parser("status", help="Show how many memories and log entries exist.")
 
     fg = sub.add_parser("forget", help="Delete one memory by id, with a log entry.")
@@ -65,6 +70,12 @@ def main(argv: list[str] | None = None) -> int:
     ex.add_argument("--title", default="Checkpoint")
     ex.add_argument("--output", default=None,
                     help="Output file, default .memento/checkpoint.html")
+
+    for name, help_text in [("pin", "Pin a memory so it never decays."),
+                            ("unpin", "Unpin a memory.")]:
+        pp = sub.add_parser(name, help=help_text)
+        pp.add_argument("memory_id",
+                        help="The id shown by `recall` (a unique prefix works).")
 
     sub.add_parser(
         "serve",
@@ -91,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "remember":
         mem = store.remember(args.text, kind=args.kind, tags=args.tag,
-                             importance=args.importance)
+                             importance=args.importance, pinned=args.pin)
         print(f"Saved [{mem.kind}] {mem.text}  (id: {mem.id})")
     elif args.cmd == "recall":
         found = store.recall(args.query, limit=args.limit)
@@ -108,7 +119,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Wrote {path} and .memento/context.md")
         print("Next session: run `python -m memento resume` and paste the output.")
     elif args.cmd == "resume":
-        print(store.context_pack(query=args.query))
+        if args.budget is not None and args.budget < 10:
+            p.error("--budget must be at least 10")
+        print(store.context_pack(query=args.query,
+                                 budget_tokens=args.budget))
+    elif args.cmd in {"pin", "unpin"}:
+        try:
+            target = store.set_pinned(args.memory_id,
+                                      pinned=args.cmd == "pin")
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        if target is None:
+            print(f"No memory with id '{args.memory_id}'. "
+                  "Run `python -m memento recall <query>` to find the id.",
+                  file=sys.stderr)
+            return 1
+        print(f"{'Pinned' if target.pinned else 'Unpinned'} "
+              f"[{target.kind}] {target.text}  (id: {target.id})")
     elif args.cmd == "forget":
         matches = [m for m in store.all_memories()
                    if m.id == args.memory_id or m.id.startswith(args.memory_id)]

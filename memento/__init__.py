@@ -2,4 +2,4 @@
 from .store import MementoStore, Memory
 
 __all__ = ["MementoStore", "Memory"]
-__version__ = "0.3.0"
+__version__ = "0.4.0"

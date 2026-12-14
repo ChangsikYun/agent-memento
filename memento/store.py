@@ -10,6 +10,7 @@ No database, no network, no API key needed for the core.
 from __future__ import annotations
 
 import json
+import math
 import re
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -26,6 +27,15 @@ def _words(text: str) -> set[str]:
     return set(re.findall(r"[a-z0-9가-힣]+", text.lower()))
 
 
+def estimate_tokens(text: str) -> int:
+    """Rough token estimate: about four characters per token.
+
+    Deliberately dependency-free and conservative enough for sizing a
+    context pack; it is an estimate, not a tokenizer.
+    """
+    return max(1, math.ceil(len(text) / 4))
+
+
 @dataclass
 class Memory:
     id: str
@@ -34,6 +44,7 @@ class Memory:
     tags: list[str] = field(default_factory=list)
     importance: int = 3
     created_at: str = field(default_factory=_now)
+    pinned: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -64,14 +75,16 @@ class MementoStore:
 
     # -- memories ------------------------------------------------------
     def remember(self, text: str, kind: str = "fact",
-                 tags: list[str] | None = None, importance: int = 3) -> Memory:
+                 tags: list[str] | None = None, importance: int = 3,
+                 pinned: bool = False) -> Memory:
         text = text.strip()
         if not text:
             raise ValueError("memory text must not be empty")
         if kind not in {"fact", "decision", "preference", "gotcha", "goal"}:
             raise ValueError(f"unknown kind: {kind}")
         mem = Memory(id=uuid.uuid4().hex[:12], text=text, kind=kind,
-                     tags=tags or [], importance=max(1, min(5, importance)))
+                     tags=tags or [], importance=max(1, min(5, importance)),
+                     pinned=bool(pinned))
         self.init()
         with self.memories_file.open("a", encoding="utf-8") as f:
             f.write(json.dumps(mem.to_dict(), ensure_ascii=False) + "\n")
@@ -91,6 +104,28 @@ class MementoStore:
                 continue
         return out
 
+    @staticmethod
+    def effective_importance(mem: Memory,
+                             now: datetime | None = None) -> float:
+        """Importance after age decay (90-day half-life).
+
+        Pinned memories never decay. Unparseable or future timestamps
+        are treated as fresh rather than punished.
+        """
+        if mem.pinned:
+            return float(mem.importance)
+        try:
+            created = datetime.fromisoformat(
+                mem.created_at.replace("Z", "+00:00"))
+        except (AttributeError, ValueError):
+            return float(mem.importance)
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        age_days = max(
+            0.0, ((now or datetime.now(timezone.utc)) - created).total_seconds()
+            / 86400)
+        return mem.importance * (0.5 ** (age_days / 90))
+
     def recall(self, query: str, limit: int = 5) -> list[Memory]:
         """Keyword recall, ranked by overlap, importance and recency.
 
@@ -105,11 +140,35 @@ class MementoStore:
             overlap = len(query_words & hay)
             if query_words and overlap == 0:
                 continue
-            # overlap matters most, then importance, then recency
-            score = overlap * 10 + mem.importance + idx * 0.01
+            # overlap matters most, then pinning, decayed importance,
+            # then recency
+            score = (overlap * 10 + (5 if mem.pinned else 0)
+                     + self.effective_importance(mem) + idx * 0.01)
             scored.append((score, idx, mem))
         scored.sort(key=lambda t: t[0], reverse=True)
         return [m for _, _, m in scored[:limit]]
+
+    def set_pinned(self, memory_id: str, pinned: bool) -> Memory | None:
+        """Pin or unpin one memory by id (unique prefix works)."""
+        memory_id = memory_id.strip()
+        if not memory_id:
+            raise ValueError("memory id must not be empty")
+        memories = self.all_memories()
+        matches = [m for m in memories
+                   if m.id == memory_id or m.id.startswith(memory_id)]
+        if len(matches) > 1:
+            raise ValueError(
+                f"ambiguous id prefix {memory_id!r}: matches {len(matches)} memories, "
+                "use the full id shown by `recall`")
+        if not matches:
+            return None
+        target = matches[0]
+        target.pinned = bool(pinned)
+        self.init()
+        with self.memories_file.open("w", encoding="utf-8") as f:
+            for m in memories:
+                f.write(json.dumps(m.to_dict(), ensure_ascii=False) + "\n")
+        return target
 
     def forget(self, memory_id: str) -> Memory | None:
         """Delete one memory by id (a unique prefix is enough).
@@ -241,20 +300,84 @@ class MementoStore:
         out.write_text(doc, encoding="utf-8")
         return out
 
-    def context_pack(self, query: str = "", limit: int = 8) -> str:
-        """Build the compact pack to paste into the next agent session."""
-        parts = ["# Memento — context pack", ""]
-        if self.checkpoint_file.exists():
-            parts.append(self.checkpoint_file.read_text(encoding="utf-8"))
-        elif query:
-            parts.append("## Recalled memories")
-            for m in self.recall(query, limit=limit):
-                parts.append(f"- ({m.kind}) {m.text}")
+    def context_pack(self, query: str = "", limit: int = 8,
+                     budget_tokens: int | None = None) -> str:
+        """Build the compact pack to paste into the next agent session.
+
+        With ``budget_tokens``, the pack is built from the store in
+        priority order — pinned memories, then recalled/top memories,
+        then open blockers/questions and recent decisions — and lines
+        are added only while the estimated size stays in budget.
+        Without a budget, the previous behaviour is unchanged.
+        """
+        if budget_tokens is None:
+            parts = ["# Memento — context pack", ""]
+            if self.checkpoint_file.exists():
+                parts.append(self.checkpoint_file.read_text(encoding="utf-8"))
+            elif query:
+                parts.append("## Recalled memories")
+                for m in self.recall(query, limit=limit):
+                    parts.append(f"- ({m.kind}) {m.text}")
+            else:
+                parts.append("## Memories")
+                for m in self.all_memories()[-limit:]:
+                    parts.append(f"- ({m.kind}) {m.text}")
+            return "\n".join(parts)
+
+        if budget_tokens < 10:
+            raise ValueError("budget_tokens must be at least 10")
+        memories = self.all_memories()
+        pinned = [m for m in memories if m.pinned]
+        pinned.sort(key=lambda m: m.importance, reverse=True)
+        pinned_ids = {m.id for m in pinned}
+        if query:
+            rest = [m for m in self.recall(query, limit=max(limit, len(memories)))
+                    if m.id not in pinned_ids]
         else:
-            parts.append("## Memories")
-            for m in self.all_memories()[-limit:]:
-                parts.append(f"- ({m.kind}) {m.text}")
-        return "\n".join(parts)
+            rest = [m for m in memories if m.id not in pinned_ids]
+            rest.sort(key=self.effective_importance, reverse=True)
+            rest = rest[:limit]
+        logs = self.all_logs()
+        open_items = [e for e in reversed(logs)
+                      if e.get("kind") in {"blocker", "question"}]
+        decisions = [e for e in reversed(logs)
+                     if e.get("kind") == "decision"]
+
+        candidates: list[tuple[str, str]] = []
+        candidates += [("Pinned memories", f"- ({m.kind}) {m.text}")
+                       for m in pinned]
+        candidates += [("Memories", f"- ({m.kind}) {m.text}") for m in rest]
+        candidates += [("Open questions / blockers",
+                        f"- **{e['kind']}**: {e['text']}") for e in open_items]
+        candidates += [("Key decisions", f"- {e['text']}") for e in decisions]
+
+        lines = ["# Memento — context pack"]
+        used = estimate_tokens(lines[0])
+        # Reserve room for the "omitted" note when not everything fits,
+        # so the pack never silently drops items.
+        total = used + sum(estimate_tokens("\n" + line)
+                           for _, line in candidates)
+        item_budget = budget_tokens - 16 if total > budget_tokens \
+            else budget_tokens
+        shown_sections: set[str] = set()
+        omitted = 0
+        for section, line in candidates:
+            extra = []
+            if section not in shown_sections:
+                extra = ["", f"## {section}"]
+            cost = sum(estimate_tokens("\n" + x) for x in extra + [line])
+            if used + cost > item_budget:
+                omitted += 1
+                continue
+            lines += extra + [line]
+            shown_sections.add(section)
+            used += cost
+        if omitted:
+            note = (f"_Omitted {omitted} item(s) to fit the "
+                    f"~{budget_tokens}-token budget._")
+            if used + estimate_tokens("\n\n" + note) <= budget_tokens:
+                lines += ["", note]
+        return "\n".join(lines)
 
     def status(self) -> dict:
         return {"root": str(self.root.resolve()),

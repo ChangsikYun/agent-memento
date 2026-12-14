@@ -5,11 +5,11 @@ It exposes the same ``.memento/`` store the CLI uses as MCP tools, so
 Claude Code, Claude Desktop, or any MCP host can remember and recall
 without copy-pasting CLI output:
 
-- ``memento_remember(text, kind, tags, importance)``
+- ``memento_remember(text, kind, tags, importance, pinned)``
 - ``memento_recall(query, limit)``
 - ``memento_log(text, kind)``
 - ``memento_checkpoint(title)``
-- ``memento_context_pack(query)``
+- ``memento_context_pack(query, budget_tokens)``
 
 Transport: newline-delimited JSON-RPC 2.0 on stdin/stdout, as the MCP
 stdio transport specifies. Diagnostics go to stderr only — stdout is
@@ -53,6 +53,8 @@ TOOLS: list[dict] = [
                 "importance": {"type": "integer", "minimum": 1,
                                "maximum": 5, "default": 3,
                                "description": "1 (nice to know) to 5 (never forget)."},
+                "pinned": {"type": "boolean", "default": False,
+                           "description": "Never decays; first in a budgeted pack."},
             },
             "required": ["text"],
         },
@@ -110,6 +112,8 @@ TOOLS: list[dict] = [
             "type": "object",
             "properties": {
                 "query": {"type": "string", "default": ""},
+                "budget_tokens": {"type": "integer", "minimum": 10,
+                                  "description": "Keep the pack within about this many tokens."},
             },
         },
     },
@@ -147,9 +151,13 @@ def call_tool(store: MementoStore, name: str, args: dict) -> dict:
             importance = args.get("importance", 3)
             if not isinstance(importance, int) or isinstance(importance, bool):
                 raise ValueError("argument 'importance' must be an integer 1-5")
+            pinned = args.get("pinned", False)
+            if not isinstance(pinned, bool):
+                raise ValueError("argument 'pinned' must be a boolean")
             mem = store.remember(_require_str(args, "text"),
                                  kind=args.get("kind", "fact"),
-                                 tags=tags, importance=importance)
+                                 tags=tags, importance=importance,
+                                 pinned=pinned)
             return _text_result(
                 f"Saved [{mem.kind}] {mem.text}  (id: {mem.id})")
         if name == "memento_recall":
@@ -180,7 +188,14 @@ def call_tool(store: MementoStore, name: str, args: dict) -> dict:
             query = args.get("query", "")
             if not isinstance(query, str):
                 raise ValueError("argument 'query' must be a string")
-            return _text_result(store.context_pack(query=query))
+            budget = args.get("budget_tokens")
+            if budget is not None and (not isinstance(budget, int)
+                                       or isinstance(budget, bool)
+                                       or budget < 10):
+                raise ValueError(
+                    "argument 'budget_tokens' must be an integer >= 10")
+            return _text_result(store.context_pack(
+                query=query, budget_tokens=budget))
     except ValueError as exc:
         return _text_result(str(exc), is_error=True)
     raise KeyError(name)  # unreachable: name checked above
